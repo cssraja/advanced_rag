@@ -38,10 +38,10 @@ from the application at runtime rather than putting secrets in source code.
 
 ## Extracting source documents
 
-Put PDFs in `data/raw/` locally and list the individual website URLs to fetch
-in `configs/sources.yaml`. Raw PDFs are ignored by Git; obtain or share them
-separately. Website loading checks each site's `robots.txt` and fetches only
-the configured page; it does not crawl links.
+Put source files in `data/raw/` locally and list the individual website URLs
+to fetch in `configs/sources.yaml`. Files in `data/raw/` are ignored by Git;
+obtain or share them separately. Website loading checks each site's
+`robots.txt` and fetches only the configured page; it does not crawl links.
 
 Install the loader dependencies and run the extraction command from the project
 root in PowerShell:
@@ -52,8 +52,10 @@ $env:PYTHONPATH = "src"
 python -m advanced_rag.ingestion.cli
 ```
 
-The command writes one JSONL record per non-empty PDF page and one per website
-to `data/processed/documents.jsonl`. PDF text extraction includes detected
-tables. To OCR text embedded in PDF images or scanned pages, install Tesseract
-separately and run with `--ocr`; OCR is English by default. The loader extracts
-text and metadata, but does not yet chunk documents or create embeddings.
+The command chunks extracted text and writes one JSONL record per chunk to
+`data/processed/documents.jsonl`. The default chunk size is 1,200 characters
+with 200 characters of overlap; adjust these with `--chunk-size` and
+`--chunk-overlap`. PDF text extraction includes detected tables. To OCR text
+embedded in PDF images or scanned pages, install Tesseract separately and run
+with `--ocr`; OCR is English by default. The command does not yet create
+embeddings.

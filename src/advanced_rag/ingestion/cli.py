@@ -10,6 +10,7 @@ from typing import Iterator
 
 import yaml
 
+from advanced_rag.ingestion.chunking import chunk_documents
 from advanced_rag.ingestion.loaders import Document, load_pdf, load_website
 
 
@@ -63,20 +64,35 @@ def main() -> None:
         action="store_true",
         help="OCR PDF pages to include text embedded in images (requires Tesseract).",
     )
+    parser.add_argument(
+        "--chunk-size",
+        type=int,
+        default=1200,
+        help="Maximum chunk size in characters (default: 1200).",
+    )
+    parser.add_argument(
+        "--chunk-overlap",
+        type=int,
+        default=200,
+        help="Overlapping characters between chunks (default: 200).",
+    )
     args = parser.parse_args()
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    document_count = 0
+    chunk_count = 0
     with args.output.open("w", encoding="utf-8") as output_file:
-        for document in _load_configured_documents(
-            args.config,
-            args.pdf_directory,
-            ocr=args.ocr,
+        documents = _load_configured_documents(
+            args.config, args.pdf_directory, ocr=args.ocr
+        )
+        for chunk in chunk_documents(
+            documents,
+            chunk_size=args.chunk_size,
+            overlap=args.chunk_overlap,
         ):
-            output_file.write(json.dumps(asdict(document), ensure_ascii=False) + "\n")
-            document_count += 1
+            output_file.write(json.dumps(asdict(chunk), ensure_ascii=False) + "\n")
+            chunk_count += 1
 
-    print(f"Wrote {document_count} documents to {args.output}")
+    print(f"Wrote {chunk_count} chunks to {args.output}")
 
 
 if __name__ == "__main__":
