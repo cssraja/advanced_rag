@@ -61,7 +61,10 @@ def load_pdf(path: str | Path, *, ocr: bool = False) -> list[Document]:
                     Document(
                         text=content,
                         source=str(pdf_path.resolve()),
-                        metadata={"page": page_number},
+                        metadata={
+                            "page": page_number,
+                            "citation": f"{pdf_path.name}, p. {page_number}",
+                        },
                     )
                 )
     return documents
@@ -166,8 +169,9 @@ def load_website(url: str, *, timeout: float = 10.0) -> Document:
         raise ValueError(f"No readable text found at {page_url}")
 
     title = soup.title.get_text(" ", strip=True) if soup.title else ""
+    citation = f"{title} ({page_url})" if title else page_url
     return Document(
         text=text,
         source=page_url,
-        metadata={"title": title},
+        metadata={"title": title, "citation": citation},
     )

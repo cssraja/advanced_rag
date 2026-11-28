@@ -12,6 +12,8 @@ import yaml
 
 from advanced_rag.ingestion.chunking import chunk_documents
 from advanced_rag.ingestion.loaders import Document, load_pdf, load_website
+from advanced_rag.storage.embeddings import LocalEmbeddings
+from advanced_rag.storage.vector_store import ChromaVectorStore
 
 
 def _load_configured_documents(
@@ -60,6 +62,16 @@ def main() -> None:
         default=project_root / "data" / "processed" / "documents.jsonl",
     )
     parser.add_argument(
+        "--index-directory",
+        type=Path,
+        default=project_root / "data" / "index",
+    )
+    parser.add_argument(
+        "--embedding-model",
+        default="BAAI/bge-small-en-v1.5",
+        help="Local FastEmbed model to use.",
+    )
+    parser.add_argument(
         "--ocr",
         action="store_true",
         help="OCR PDF pages to include text embedded in images (requires Tesseract).",
@@ -78,21 +90,28 @@ def main() -> None:
     )
     args = parser.parse_args()
 
+    embedder = LocalEmbeddings(model_name=args.embedding_model)
+
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    chunk_count = 0
-    with args.output.open("w", encoding="utf-8") as output_file:
-        documents = _load_configured_documents(
-            args.config, args.pdf_directory, ocr=args.ocr
-        )
-        for chunk in chunk_documents(
-            documents,
+    chunks = list(
+        chunk_documents(
+            _load_configured_documents(args.config, args.pdf_directory, ocr=args.ocr),
             chunk_size=args.chunk_size,
             overlap=args.chunk_overlap,
-        ):
-            output_file.write(json.dumps(asdict(chunk), ensure_ascii=False) + "\n")
-            chunk_count += 1
+        )
+    )
+    if not chunks:
+        raise ValueError("No text chunks were found; nothing to embed or index.")
 
-    print(f"Wrote {chunk_count} chunks to {args.output}")
+    with args.output.open("w", encoding="utf-8") as output_file:
+        for chunk in chunks:
+            output_file.write(json.dumps(asdict(chunk), ensure_ascii=False) + "\n")
+
+    embeddings = embedder.embed_documents([chunk.text for chunk in chunks])
+    vector_store = ChromaVectorStore(args.index_directory)
+    vector_store.replace_documents(chunks, embeddings)
+    print(f"Wrote {len(chunks)} chunks to {args.output}")
+    print(f"Indexed {vector_store.count} chunks in {args.index_directory}")
 
 
 if __name__ == "__main__":

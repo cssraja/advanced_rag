@@ -21,6 +21,7 @@ def test_load_pdf_extracts_page_text_and_page_metadata(tmp_path: Path) -> None:
     assert len(documents) == 1
     assert "A sample paragraph" in documents[0].text
     assert documents[0].metadata["page"] == 1
+    assert documents[0].metadata["citation"] == "sample.pdf, p. 1"
     assert documents[0].source == str(pdf_path.resolve())
 
 
@@ -54,6 +55,7 @@ def test_load_website_checks_robots_and_extracts_main_content() -> None:
         document = load_website("https://example.com/guide")
 
     assert document.metadata["title"] == "Test page"
+    assert document.metadata["citation"] == "Test page (https://example.com/guide)"
     assert "Useful text" in document.text
     assert "Page content" in document.text
     assert "Navigation" not in document.text

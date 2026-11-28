@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -57,6 +58,11 @@ def test_cli_writes_chunk_records(
 ) -> None:
     document = Document(text="abcdefghij", source="book.pdf", metadata={"page": 1})
     output_path = tmp_path / "processed" / "chunks.jsonl"
+    embedder = Mock()
+    embedder.embed_documents.return_value = [[0.1], [0.2], [0.3]]
+    store = Mock()
+    monkeypatch.setattr(cli, "LocalEmbeddings", lambda **_kwargs: embedder)
+    monkeypatch.setattr(cli, "ChromaVectorStore", lambda *_args, **_kwargs: store)
     monkeypatch.setattr(
         cli,
         "_load_configured_documents",
@@ -85,6 +91,7 @@ def test_cli_writes_chunk_records(
     records = [json.loads(line) for line in output_path.read_text().splitlines()]
     assert [record["text"] for record in records] == ["abcde", "efghi", "ij"]
     assert [record["metadata"]["chunk_index"] for record in records] == [0, 1, 2]
+    store.replace_documents.assert_called_once()
 
 
 @pytest.mark.parametrize(
