@@ -10,6 +10,6 @@ __pycache__/
 venv/
 
 # Generated RAG data
-data/raw/
+data/raw/*.pdf
 data/processed/
 data/index/

@@ -38,10 +38,10 @@ from the application at runtime rather than putting secrets in source code.
 
 ## Extracting source documents
 
-Put source files in `data/raw/` locally and list the individual website URLs
-to fetch in `configs/sources.yaml`. Files in `data/raw/` are ignored by Git;
-obtain or share them separately. Website loading checks each site's
-`robots.txt` and fetches only the configured page; it does not crawl links.
+Put PDFs in `data/raw/` locally and list the individual website URLs to fetch
+in `configs/sources.yaml`. Raw PDFs are ignored by Git; obtain or share them
+separately. Website loading checks each site's `robots.txt` and fetches only
+the configured page; it does not crawl links.
 
 Install the loader dependencies and run the extraction command from the project
 root in PowerShell:
