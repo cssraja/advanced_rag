@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import sys
 from pathlib import Path
 from unittest.mock import Mock
@@ -10,7 +9,7 @@ import pytest
 from advanced_rag.ingestion import cli
 from advanced_rag.ingestion.chunking import chunk_documents
 from advanced_rag.ingestion.loaders import Document
-from advanced_rag.ingestion.pii import mask_pii
+from advanced_rag.ingestion.service import IngestionSummary
 
 
 def test_chunk_documents_adds_overlap_and_preserves_metadata() -> None:
@@ -53,64 +52,22 @@ def test_chunk_documents_skips_empty_text() -> None:
     assert list(chunk_documents([document])) == []
 
 
-def test_cli_writes_chunk_records(
+def test_cli_delegates_ingestion_to_shared_service(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     document = Document(text="abcdefghij", source="book.pdf", metadata={"page": 1})
     output_path = tmp_path / "processed" / "chunks.jsonl"
-    embedder = Mock()
-    embedder.embed_documents.return_value = [[0.1], [0.2], [0.3]]
-    store = Mock()
-    monkeypatch.setattr(cli, "LocalEmbeddings", lambda **_kwargs: embedder)
-    monkeypatch.setattr(cli, "ChromaVectorStore", lambda *_args, **_kwargs: store)
-    monkeypatch.setattr(
-        cli,
-        "_load_configured_documents",
-        lambda *_args, **_kwargs: [document],
+    index_directory = tmp_path / "index"
+    ingest_documents = Mock(
+        return_value=IngestionSummary(
+            chunk_count=3,
+            indexed_count=3,
+            output_path=output_path,
+            index_directory=index_directory,
+        )
     )
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "advanced-rag-ingest",
-            "--config",
-            str(tmp_path / "sources.yaml"),
-            "--pdf-directory",
-            str(tmp_path),
-            "--output",
-            str(output_path),
-            "--chunk-size",
-            "5",
-            "--chunk-overlap",
-            "1",
-        ],
-    )
-
-    cli.main()
-
-    records = [json.loads(line) for line in output_path.read_text().splitlines()]
-    assert [record["text"] for record in records] == ["abcde", "efghi", "ij"]
-    assert [record["metadata"]["chunk_index"] for record in records] == [0, 1, 2]
-    store.replace_documents.assert_called_once()
-
-
-def test_cli_masks_pii_before_writing_and_embedding(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    document = Document(
-        text="Email a@example.com or call 1234567890.",
-        source="book.pdf",
-        metadata={"page": 1},
-    )
-    expected_text = mask_pii(document.text)
-    output_path = tmp_path / "processed" / "chunks.jsonl"
-    embedder = Mock()
-    embedder.embed_documents.return_value = [[0.1]]
-    store = Mock()
-    monkeypatch.setattr(cli, "LocalEmbeddings", lambda **_kwargs: embedder)
-    monkeypatch.setattr(cli, "ChromaVectorStore", lambda *_args, **_kwargs: store)
+    monkeypatch.setattr(cli, "ingest_documents", ingest_documents)
     monkeypatch.setattr(
         cli,
         "_load_configured_documents",
@@ -128,19 +85,25 @@ def test_cli_masks_pii_before_writing_and_embedding(
             "--output",
             str(output_path),
             "--index-directory",
-            str(tmp_path / "index"),
+            str(index_directory),
+            "--chunk-size",
+            "5",
+            "--chunk-overlap",
+            "1",
         ],
     )
 
     cli.main()
 
-    records = [json.loads(line) for line in output_path.read_text().splitlines()]
-    assert records[0]["text"] == expected_text
-    assert "a@example.com" not in records[0]["text"]
-    assert "1234567890" not in records[0]["text"]
-    embedder.embed_documents.assert_called_once_with([expected_text])
-    indexed_documents = store.replace_documents.call_args.args[0]
-    assert indexed_documents[0].text == expected_text
+    documents = list(ingest_documents.call_args.args[0])
+    assert documents == [document]
+    assert ingest_documents.call_args.kwargs == {
+        "output_path": output_path,
+        "index_directory": index_directory,
+        "embedding_model": "BAAI/bge-small-en-v1.5",
+        "chunk_size": 5,
+        "chunk_overlap": 1,
+    }
 
 
 def test_configured_documents_load_pdfs_without_fetching_websites(
@@ -154,13 +117,11 @@ def test_configured_documents_load_pdfs_without_fetching_websites(
     )
     pdf_directory = tmp_path / "raw"
     pdf_directory.mkdir()
-    pdf_path = pdf_directory / "source.pdf"
-    pdf_path.touch()
 
     pdf_document = Document(text="PDF content", source="source.pdf", metadata={})
-    pdf_loader = Mock(return_value=[pdf_document])
+    pdf_loader = Mock(return_value=iter([pdf_document]))
     website_loader = Mock()
-    monkeypatch.setattr(cli, "load_pdf", pdf_loader)
+    monkeypatch.setattr(cli, "load_pdf_directory", pdf_loader)
     monkeypatch.setattr(cli, "load_website", website_loader, raising=False)
 
     documents = list(
@@ -168,7 +129,7 @@ def test_configured_documents_load_pdfs_without_fetching_websites(
     )
 
     assert documents == [pdf_document]
-    pdf_loader.assert_called_once_with(pdf_path, ocr=False)
+    pdf_loader.assert_called_once_with(pdf_directory, ocr=False)
     website_loader.assert_not_called()
 
 

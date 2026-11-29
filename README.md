@@ -125,3 +125,19 @@ retrieval without printing chunk text. It then prints the generated answer
 with citation IDs such as `[S1]`. It requires the processed chunk file from
 ingestion and the Ollama server to be running. Use the same `--embedding-model`
 value that was used to build the vector index.
+
+## Browser UI
+
+Install dependencies, then start the local Streamlit app from PowerShell:
+
+```powershell
+python -m pip install -r requirements.txt
+$env:PYTHONPATH = "src"
+python -m streamlit run src\advanced_rag\ui\app.py
+```
+
+Use the browser page to upload a PDF and rebuild the index, then enter questions
+there. Uploaded PDFs are retained in `data/raw/`; indexing processes all PDFs
+in that folder. Enable OCR in the UI for scanned PDFs (Tesseract must be
+installed). Email addresses and phone numbers are partially masked before
+chunks are saved, embedded, and indexed.

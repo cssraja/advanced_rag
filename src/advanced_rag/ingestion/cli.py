@@ -3,18 +3,13 @@
 from __future__ import annotations
 
 import argparse
-import json
-from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Iterator
 
 import yaml
 
-from advanced_rag.ingestion.chunking import chunk_documents
-from advanced_rag.ingestion.loaders import Document, load_pdf
-from advanced_rag.ingestion.pii import mask_pii
-from advanced_rag.storage.embeddings import LocalEmbeddings
-from advanced_rag.storage.vector_store import ChromaVectorStore
+from advanced_rag.ingestion.loaders import Document
+from advanced_rag.ingestion.service import ingest_documents, load_pdf_directory
 
 
 def _load_configured_documents(
@@ -37,8 +32,7 @@ def _load_configured_documents(
             "'websites' in the source config must be a list of URL strings."
         )
 
-    for pdf_path in sorted(pdf_directory.glob("*.pdf")):
-        yield from load_pdf(pdf_path, ocr=ocr)
+    yield from load_pdf_directory(pdf_directory, ocr=ocr)
 
 
 def main() -> None:
@@ -78,49 +72,26 @@ def main() -> None:
         "--chunk-size",
         type=int,
         default=200,
-        help="Maximum chunk size in characters (default: 1200).",
+        help="Maximum chunk size in characters (default: 200).",
     )
     parser.add_argument(
         "--chunk-overlap",
         type=int,
         default=30,
-        help="Overlapping characters between chunks (default: 200).",
+        help="Overlapping characters between chunks (default: 30).",
     )
     args = parser.parse_args()
 
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    chunks = list(
-        chunk_documents(
-            (
-                replace(document, text=mask_pii(document.text))
-                for document in _load_configured_documents(
-                    args.config,
-                    args.pdf_directory,
-                    ocr=args.ocr,
-                )
-            ),
-            chunk_size=args.chunk_size,
-            overlap=args.chunk_overlap,
-        )
+    summary = ingest_documents(
+        _load_configured_documents(args.config, args.pdf_directory, ocr=args.ocr),
+        output_path=args.output,
+        index_directory=args.index_directory,
+        embedding_model=args.embedding_model,
+        chunk_size=args.chunk_size,
+        chunk_overlap=args.chunk_overlap,
     )
-    if not chunks:
-        raise ValueError(
-            "No text chunks were found. Check the configured website URLs and PDF "
-            "directory. For PDFs without selectable text, install Tesseract and "
-            "rerun with --ocr."
-        )
-
-    with args.output.open("w", encoding="utf-8") as output_file:
-        for chunk in chunks:
-            output_file.write(json.dumps(asdict(chunk), ensure_ascii=False) + "\n")
-
-    # Initialize the local model only after confirming there is text to embed.
-    embedder = LocalEmbeddings(model_name=args.embedding_model)
-    embeddings = embedder.embed_documents([chunk.text for chunk in chunks])
-    vector_store = ChromaVectorStore(args.index_directory)
-    vector_store.replace_documents(chunks, embeddings)
-    print(f"Wrote {len(chunks)} chunks to {args.output}")
-    print(f"Indexed {vector_store.count} chunks in {args.index_directory}")
+    print(f"Wrote {summary.chunk_count} chunks to {summary.output_path}")
+    print(f"Indexed {summary.indexed_count} chunks in {summary.index_directory}")
 
 
 if __name__ == "__main__":
