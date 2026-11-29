@@ -106,7 +106,7 @@ def test_cli_delegates_ingestion_to_shared_service(
     }
 
 
-def test_configured_documents_load_pdfs_without_fetching_websites(
+def test_configured_documents_load_files_without_fetching_websites(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -115,21 +115,21 @@ def test_configured_documents_load_pdfs_without_fetching_websites(
         "websites:\n  - https://example.com/guide\n",
         encoding="utf-8",
     )
-    pdf_directory = tmp_path / "raw"
-    pdf_directory.mkdir()
+    input_directory = tmp_path / "raw"
+    input_directory.mkdir()
 
-    pdf_document = Document(text="PDF content", source="source.pdf", metadata={})
-    pdf_loader = Mock(return_value=iter([pdf_document]))
+    document = Document(text="Markdown content", source="source.md", metadata={})
+    document_loader = Mock(return_value=iter([document]))
     website_loader = Mock()
-    monkeypatch.setattr(cli, "load_pdf_directory", pdf_loader)
+    monkeypatch.setattr(cli, "load_document_directory", document_loader)
     monkeypatch.setattr(cli, "load_website", website_loader, raising=False)
 
     documents = list(
-        cli._load_configured_documents(config_path, pdf_directory, ocr=False)
+        cli._load_configured_documents(config_path, input_directory, ocr=False)
     )
 
-    assert documents == [pdf_document]
-    pdf_loader.assert_called_once_with(pdf_directory, ocr=False)
+    assert documents == [document]
+    document_loader.assert_called_once_with(input_directory, ocr=False)
     website_loader.assert_not_called()
 
 

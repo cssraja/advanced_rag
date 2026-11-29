@@ -11,6 +11,24 @@ from advanced_rag.ingestion.pii import mask_pii
 from advanced_rag.ingestion import service
 
 
+def test_load_document_directory_reads_supported_files_and_ignores_others(
+    tmp_path: Path,
+) -> None:
+    input_directory = tmp_path / "raw"
+    input_directory.mkdir()
+    (input_directory / "second.txt").write_text("Plain text", encoding="utf-8")
+    (input_directory / "first.md").write_text("Markdown", encoding="utf-8")
+    (input_directory / "ignore.bin").write_bytes(b"not a supported document")
+
+    documents = list(service.load_document_directory(input_directory))
+
+    assert [Path(document.source).name for document in documents] == [
+        "first.md",
+        "second.txt",
+    ]
+    assert [document.text for document in documents] == ["Markdown", "Plain text"]
+
+
 def test_ingestion_masks_before_writing_and_embedding(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

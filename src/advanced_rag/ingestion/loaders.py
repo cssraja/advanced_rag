@@ -1,19 +1,33 @@
-"""Load text and source metadata from PDFs and individual web pages."""
+"""Load supported local documents and individual web pages."""
 
 from __future__ import annotations
 
+import csv
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 from urllib.robotparser import RobotFileParser
+from zipfile import BadZipFile
 
 import pymupdf
 import requests
 from bs4 import BeautifulSoup
+from docx import Document as open_word_document
+from docx.opc.exceptions import PackageNotFoundError as WordPackageNotFoundError
+from docx.table import Table as WordTable
+from docx.text.paragraph import Paragraph as WordParagraph
+from lxml.etree import XMLSyntaxError
+from openpyxl import load_workbook
+from openpyxl.utils.exceptions import InvalidFileException
+from pptx import Presentation
+from pptx.exc import PackageNotFoundError as PowerPointPackageNotFoundError
 
 _USER_AGENT = "advanced-rag/0.1"
 _ROBOTS_MAX_BYTES = 512 * 1024
 _PAGE_MAX_BYTES = 5 * 1024 * 1024
+SUPPORTED_DOCUMENT_EXTENSIONS = frozenset(
+    {".pdf", ".docx", ".md", ".txt", ".html", ".csv", ".pptx", ".xlsx"}
+)
 
 
 @dataclass(frozen=True)
@@ -67,6 +81,163 @@ def load_pdf(path: str | Path, *, ocr: bool = False) -> list[Document]:
                         },
                     )
                 )
+    return documents
+
+
+def load_document(path: str | Path, *, ocr: bool = False) -> list[Document]:
+    """Load a supported local document, returning one or more searchable units."""
+    document_path = Path(path)
+    if not document_path.is_file():
+        raise FileNotFoundError(f"Document not found: {document_path}")
+
+    extension = document_path.suffix.casefold()
+    if extension not in SUPPORTED_DOCUMENT_EXTENSIONS:
+        supported = ", ".join(sorted(SUPPORTED_DOCUMENT_EXTENSIONS))
+        raise ValueError(
+            f"Unsupported document format {extension or '(no extension)'}. "
+            f"Supported formats: {supported}."
+        )
+    if extension == ".pdf":
+        return load_pdf(document_path, ocr=ocr)
+    if extension == ".docx":
+        return _load_docx(document_path)
+    if extension in {".md", ".txt"}:
+        return _load_text_file(document_path)
+    if extension == ".html":
+        return _load_html_file(document_path)
+    if extension == ".csv":
+        return _load_csv_file(document_path)
+    if extension == ".pptx":
+        return _load_pptx(document_path)
+    if extension == ".xlsx":
+        return _load_xlsx(document_path)
+    raise RuntimeError(f"No loader is configured for {extension}.")
+
+
+def _file_document(path: Path, text: str, **metadata: str | int) -> Document:
+    return Document(
+        text=text,
+        source=str(path.resolve()),
+        metadata={"citation": path.name, **metadata},
+    )
+
+
+def _load_text_file(path: Path) -> list[Document]:
+    text = path.read_text(encoding="utf-8-sig").strip()
+    return [_file_document(path, text)] if text else []
+
+
+def _load_html_file(path: Path) -> list[Document]:
+    soup = BeautifulSoup(path.read_bytes(), "html.parser")
+    for element in soup(
+        ["script", "style", "noscript", "svg", "nav", "footer", "header", "aside"]
+    ):
+        element.decompose()
+
+    content = soup.find("main") or soup.find("article") or soup.body or soup
+    text = "\n".join(line.strip() for line in content.stripped_strings if line.strip())
+    if not text:
+        return []
+
+    title = soup.title.get_text(" ", strip=True) if soup.title else ""
+    citation = f"{title} ({path.name})" if title else path.name
+    return [
+        Document(
+            text=text,
+            source=str(path.resolve()),
+            metadata={"title": title, "citation": citation},
+        )
+    ]
+
+
+def _load_csv_file(path: Path) -> list[Document]:
+    with path.open(encoding="utf-8-sig", newline="") as csv_file:
+        rows = [
+            " | ".join(cell.strip() for cell in row) for row in csv.reader(csv_file)
+        ]
+    text = "\n".join(row for row in rows if row.strip(" |"))
+    return [_file_document(path, text)] if text else []
+
+
+def _load_docx(path: Path) -> list[Document]:
+    try:
+        document = open_word_document(path)
+        content: list[str] = []
+        for block in document.iter_inner_content():
+            if isinstance(block, WordParagraph):
+                text = block.text.strip()
+                if text:
+                    content.append(text)
+            elif isinstance(block, WordTable):
+                for row in block.rows:
+                    row_text = " | ".join(cell.text.strip() for cell in row.cells)
+                    if row_text.strip(" |"):
+                        content.append(row_text)
+    except (BadZipFile, KeyError, WordPackageNotFoundError, XMLSyntaxError) as error:
+        raise ValueError(f"Could not read DOCX file: {path.name}") from error
+
+    text = "\n".join(content)
+    return [_file_document(path, text)] if text else []
+
+
+def _load_pptx(path: Path) -> list[Document]:
+    documents: list[Document] = []
+    try:
+        presentation = Presentation(path)
+        for slide_number, slide in enumerate(presentation.slides, start=1):
+            content: list[str] = []
+            for shape in slide.shapes:
+                if shape.has_text_frame and shape.text.strip():
+                    content.append(shape.text.strip())
+                if shape.has_table:
+                    for row in shape.table.rows:
+                        row_text = " | ".join(cell.text.strip() for cell in row.cells)
+                        if row_text.strip(" |"):
+                            content.append(row_text)
+            text = "\n".join(content)
+            if text:
+                documents.append(
+                    _file_document(
+                        path,
+                        text,
+                        slide=slide_number,
+                        citation=f"{path.name}, slide {slide_number}",
+                    )
+                )
+    except (
+        BadZipFile,
+        KeyError,
+        PowerPointPackageNotFoundError,
+        XMLSyntaxError,
+    ) as error:
+        raise ValueError(f"Could not read PowerPoint file: {path.name}") from error
+    return documents
+
+
+def _load_xlsx(path: Path) -> list[Document]:
+    documents: list[Document] = []
+    try:
+        workbook = load_workbook(path, read_only=True, data_only=True)
+        try:
+            for worksheet in workbook.worksheets:
+                rows = [
+                    " | ".join("" if value is None else str(value) for value in row)
+                    for row in worksheet.iter_rows(values_only=True)
+                ]
+                text = "\n".join(row for row in rows if row.strip(" |"))
+                if text:
+                    documents.append(
+                        _file_document(
+                            path,
+                            text,
+                            sheet=worksheet.title,
+                            citation=f"{path.name}, sheet {worksheet.title}",
+                        )
+                    )
+        finally:
+            workbook.close()
+    except (BadZipFile, InvalidFileException, KeyError, XMLSyntaxError) as error:
+        raise ValueError(f"Could not read Excel file: {path.name}") from error
     return documents
 
 

@@ -9,16 +9,16 @@ from typing import Iterator
 import yaml
 
 from advanced_rag.ingestion.loaders import Document
-from advanced_rag.ingestion.service import ingest_documents, load_pdf_directory
+from advanced_rag.ingestion.service import ingest_documents, load_document_directory
 
 
 def _load_configured_documents(
     config_path: Path,
-    pdf_directory: Path,
+    input_directory: Path,
     *,
     ocr: bool,
 ) -> Iterator[Document]:
-    """Yield extracted PDFs; configured websites are not fetched by this CLI."""
+    """Yield extracted local documents; configured websites are not fetched."""
     with config_path.open(encoding="utf-8") as config_file:
         config = yaml.safe_load(config_file) or {}
 
@@ -32,21 +32,26 @@ def _load_configured_documents(
             "'websites' in the source config must be a list of URL strings."
         )
 
-    yield from load_pdf_directory(pdf_directory, ocr=ocr)
+    yield from load_document_directory(input_directory, ocr=ocr)
 
 
 def main() -> None:
     project_root = Path(__file__).resolve().parents[3]
-    parser = argparse.ArgumentParser(description="Extract text from PDFs in data/raw.")
+    parser = argparse.ArgumentParser(
+        description="Extract text from supported documents in data/raw."
+    )
     parser.add_argument(
         "--config",
         type=Path,
         default=project_root / "configs" / "sources.yaml",
     )
     parser.add_argument(
+        "--input-directory",
         "--pdf-directory",
+        dest="input_directory",
         type=Path,
         default=project_root / "data" / "raw",
+        help="Directory containing documents to index.",
     )
     parser.add_argument(
         "--output",
@@ -83,7 +88,7 @@ def main() -> None:
     args = parser.parse_args()
 
     summary = ingest_documents(
-        _load_configured_documents(args.config, args.pdf_directory, ocr=args.ocr),
+        _load_configured_documents(args.config, args.input_directory, ocr=args.ocr),
         output_path=args.output,
         index_directory=args.index_directory,
         embedding_model=args.embedding_model,

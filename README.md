@@ -39,11 +39,12 @@ then run locally. This model is intended for English text.
 
 ## Extracting source documents
 
-Put PDFs in `data/raw/` locally. Files in `data/raw/` are ignored by Git;
-obtain or share them separately. Website URLs may be listed in
-`configs/sources.yaml`, but the ingestion CLI currently does not fetch them.
-The standalone website loader checks `robots.txt` and fetches only a configured
-page; it does not crawl links.
+Put supported documents in `data/raw/` locally. Supported formats are PDF,
+Word DOCX, Markdown, TXT, HTML, CSV, PowerPoint PPTX, and Excel XLSX. Files in
+`data/raw/` are ignored by Git; obtain or share them separately. Website URLs
+may be listed in `configs/sources.yaml`, but the ingestion CLI currently does
+not fetch them. The standalone website loader checks `robots.txt` and fetches
+only a configured page; it does not crawl links.
 
 Install the dependencies and run the extraction/indexing command from the
 project root in PowerShell:
@@ -54,15 +55,17 @@ $env:PYTHONPATH = "src"
 python -m advanced_rag.ingestion.cli
 ```
 
-The command chunks extracted text, writes one JSONL record per chunk to
+The command loads supported files from `data/raw/`, chunks extracted text, and writes one JSONL record per chunk to
 `data/processed/documents.jsonl`, creates local embeddings, and saves a
 persistent Chroma vector index in `data/index/`. Change the model with
 `--embedding-model` if using another FastEmbed-supported model. The default
-chunk size is 1,200 characters with 200 characters of overlap; adjust these
-with `--chunk-size` and `--chunk-overlap`. PDF text extraction includes
-detected tables. Each chunk retains the PDF filename and page as citation
-metadata. To OCR pages without selectable text, install Tesseract separately
-and run with `--ocr`; OCR is English by default.
+chunk size is 200 characters with 30 characters of overlap; adjust these
+with `--chunk-size` and `--chunk-overlap`. Use `--input-directory` to choose a
+different folder (`--pdf-directory` remains as an alias). PDF text extraction includes
+detected tables; DOCX tables, PPTX slides, and XLSX sheets are extracted too.
+Chunks retain source and page, slide, or sheet citation metadata where
+available. To OCR PDF pages without selectable text, install Tesseract
+separately and run with `--ocr`; OCR is English by default.
 Before chunking and indexing, ingestion masks every other letter/digit in
 detected email addresses and phone numbers. This partially masks the indexed
 text; it does not modify the source PDFs or fully anonymize the information.
@@ -136,8 +139,10 @@ $env:PYTHONPATH = "src"
 python -m streamlit run src\advanced_rag\ui\app.py
 ```
 
-Use the browser page to upload a PDF and rebuild the index, then enter questions
-there. Uploaded PDFs are retained in `data/raw/`; indexing processes all PDFs
-in that folder. Enable OCR in the UI for scanned PDFs (Tesseract must be
-installed). Email addresses and phone numbers are partially masked before
-chunks are saved, embedded, and indexed.
+Use the browser page to upload any supported document and rebuild the index,
+then enter questions there. Uploaded files are retained in `data/raw/`;
+indexing processes all supported files in that folder. Enable OCR in the UI
+for scanned PDFs (Tesseract must be installed). Email addresses and phone
+numbers are partially masked before chunks are saved, embedded, and indexed.
+In the question form, select Vector search, BM25 search, or both; selecting
+both uses hybrid ranking.

@@ -8,7 +8,11 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 from advanced_rag.ingestion.chunking import chunk_documents
-from advanced_rag.ingestion.loaders import Document, load_pdf
+from advanced_rag.ingestion.loaders import (
+    SUPPORTED_DOCUMENT_EXTENSIONS,
+    Document,
+    load_document,
+)
 from advanced_rag.ingestion.pii import mask_pii
 from advanced_rag.storage.embeddings import LocalEmbeddings
 from advanced_rag.storage.vector_store import ChromaVectorStore
@@ -22,14 +26,16 @@ class IngestionSummary:
     index_directory: Path
 
 
-def load_pdf_directory(
-    pdf_directory: str | Path,
+def load_document_directory(
+    input_directory: str | Path,
     *,
     ocr: bool = False,
 ) -> Iterator[Document]:
-    """Yield documents from each PDF in a directory."""
-    for pdf_path in sorted(Path(pdf_directory).glob("*.pdf")):
-        yield from load_pdf(pdf_path, ocr=ocr)
+    """Yield documents from every supported file in a directory."""
+    directory = Path(input_directory)
+    for path in sorted(directory.iterdir()):
+        if path.is_file() and path.suffix.casefold() in SUPPORTED_DOCUMENT_EXTENSIONS:
+            yield from load_document(path, ocr=ocr)
 
 
 def ingest_documents(
@@ -53,8 +59,9 @@ def ingest_documents(
     )
     if not chunks:
         raise ValueError(
-            "No text chunks were found. Check the PDF directory. For PDFs without "
-            "selectable text, install Tesseract and rerun with --ocr."
+            "No text chunks were found. Check the input directory and supported "
+            "file formats. For PDFs without selectable text, install Tesseract "
+            "and rerun with --ocr."
         )
 
     processed_path.parent.mkdir(parents=True, exist_ok=True)
