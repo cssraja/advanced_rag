@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -147,3 +148,38 @@ def test_search_requires_at_least_one_retriever(
 
     vector_factory.assert_not_called()
     bm25_factory.assert_not_called()
+
+
+def test_result_row_places_text_left_and_score_right(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    columns_calls: list[tuple[list[int], str]] = []
+    left_text: list[str] = []
+    right_text: list[str] = []
+    captions: list[str] = []
+
+    def columns(
+        widths: list[int],
+        *,
+        vertical_alignment: str,
+    ) -> tuple[object, object]:
+        columns_calls.append((widths, vertical_alignment))
+        return nullcontext(), nullcontext()
+
+    monkeypatch.setattr(app.st, "columns", columns)
+    monkeypatch.setattr(app.st, "text", left_text.append)
+    monkeypatch.setattr(app.st, "write", right_text.append)
+    monkeypatch.setattr(app.st, "caption", captions.append)
+
+    app._show_result_row(
+        _result("Retrieved passage"),
+        rank=1,
+        score_label="Score",
+        score=0.75,
+        selected_by=["Vector", "BM25"],
+    )
+
+    assert columns_calls == [([4, 1], "top")]
+    assert left_text == ["Retrieved passage"]
+    assert right_text == ["Score: 0.750000"]
+    assert captions == ["Rank 1", "Selected by Vector + BM25"]

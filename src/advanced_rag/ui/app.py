@@ -30,7 +30,12 @@ def _show_retrieval_scores(search_results: HybridSearchResults) -> None:
     for rank, result in enumerate(search_results.bm25_results, start=1):
         if result.bm25_score is None:
             raise RuntimeError("BM25 result is missing its score.")
-        st.write(f"BM25 Retriever | rank {rank} | score {result.bm25_score:.6f}")
+        _show_result_row(
+            result,
+            rank=rank,
+            score_label="Score",
+            score=result.bm25_score,
+        )
 
     st.subheader("Vector Retriever")
     if not search_results.vector_results:
@@ -38,7 +43,12 @@ def _show_retrieval_scores(search_results: HybridSearchResults) -> None:
     for rank, result in enumerate(search_results.vector_results, start=1):
         if result.distance is None:
             raise RuntimeError("Vector result is missing its distance.")
-        st.write(f"Vector Retriever | rank {rank} | distance {result.distance:.6f}")
+        _show_result_row(
+            result,
+            rank=rank,
+            score_label="Distance",
+            score=result.distance,
+        )
 
     st.subheader("Hybrid Retriever")
     if not search_results.hybrid_results:
@@ -53,10 +63,31 @@ def _show_retrieval_scores(search_results: HybridSearchResults) -> None:
             selected_by.append("BM25")
         if not selected_by:
             raise RuntimeError("Hybrid result has no contributing retriever.")
-        st.write(
-            f"Hybrid Retriever | rank {rank} | RRF {result.rrf_score:.6f} "
-            f"| selected by {' + '.join(selected_by)}"
+        _show_result_row(
+            result,
+            rank=rank,
+            score_label="RRF score",
+            score=result.rrf_score,
+            selected_by=selected_by,
         )
+
+
+def _show_result_row(
+    result: SearchResult,
+    *,
+    rank: int,
+    score_label: str,
+    score: float,
+    selected_by: list[str] | None = None,
+) -> None:
+    result_column, score_column = st.columns([4, 1], vertical_alignment="top")
+    with result_column:
+        st.text(result.text)
+    with score_column:
+        st.caption(f"Rank {rank}")
+        st.write(f"{score_label}: {score:.6f}")
+        if selected_by:
+            st.caption(f"Selected by {' + '.join(selected_by)}")
 
 
 def _show_single_retrieval_scores(
@@ -78,7 +109,12 @@ def _show_single_retrieval_scores(
             score_label = "distance"
         if score is None:
             raise RuntimeError(f"{retriever} result is missing its score.")
-        st.write(f"{retriever} Retriever | rank {rank} | {score_label} {score:.6f}")
+        _show_result_row(
+            result,
+            rank=rank,
+            score_label=score_label.capitalize(),
+            score=score,
+        )
 
 
 def _create_vector_retriever(index_directory: Path) -> VectorRetriever:
