@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Iterator
 
@@ -12,6 +12,7 @@ import yaml
 
 from advanced_rag.ingestion.chunking import chunk_documents
 from advanced_rag.ingestion.loaders import Document, load_pdf
+from advanced_rag.ingestion.pii import mask_pii
 from advanced_rag.storage.embeddings import LocalEmbeddings
 from advanced_rag.storage.vector_store import ChromaVectorStore
 
@@ -42,9 +43,7 @@ def _load_configured_documents(
 
 def main() -> None:
     project_root = Path(__file__).resolve().parents[3]
-    parser = argparse.ArgumentParser(
-        description="Extract text from PDFs in data/raw."
-    )
+    parser = argparse.ArgumentParser(description="Extract text from PDFs in data/raw.")
     parser.add_argument(
         "--config",
         type=Path,
@@ -92,7 +91,14 @@ def main() -> None:
     args.output.parent.mkdir(parents=True, exist_ok=True)
     chunks = list(
         chunk_documents(
-            _load_configured_documents(args.config, args.pdf_directory, ocr=args.ocr),
+            (
+                replace(document, text=mask_pii(document.text))
+                for document in _load_configured_documents(
+                    args.config,
+                    args.pdf_directory,
+                    ocr=args.ocr,
+                )
+            ),
             chunk_size=args.chunk_size,
             overlap=args.chunk_overlap,
         )

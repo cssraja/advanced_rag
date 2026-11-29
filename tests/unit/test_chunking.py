@@ -10,6 +10,7 @@ import pytest
 from advanced_rag.ingestion import cli
 from advanced_rag.ingestion.chunking import chunk_documents
 from advanced_rag.ingestion.loaders import Document
+from advanced_rag.ingestion.pii import mask_pii
 
 
 def test_chunk_documents_adds_overlap_and_preserves_metadata() -> None:
@@ -92,6 +93,54 @@ def test_cli_writes_chunk_records(
     assert [record["text"] for record in records] == ["abcde", "efghi", "ij"]
     assert [record["metadata"]["chunk_index"] for record in records] == [0, 1, 2]
     store.replace_documents.assert_called_once()
+
+
+def test_cli_masks_pii_before_writing_and_embedding(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    document = Document(
+        text="Email a@example.com or call 1234567890.",
+        source="book.pdf",
+        metadata={"page": 1},
+    )
+    expected_text = mask_pii(document.text)
+    output_path = tmp_path / "processed" / "chunks.jsonl"
+    embedder = Mock()
+    embedder.embed_documents.return_value = [[0.1]]
+    store = Mock()
+    monkeypatch.setattr(cli, "LocalEmbeddings", lambda **_kwargs: embedder)
+    monkeypatch.setattr(cli, "ChromaVectorStore", lambda *_args, **_kwargs: store)
+    monkeypatch.setattr(
+        cli,
+        "_load_configured_documents",
+        lambda *_args, **_kwargs: [document],
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "advanced-rag-ingest",
+            "--config",
+            str(tmp_path / "sources.yaml"),
+            "--pdf-directory",
+            str(tmp_path),
+            "--output",
+            str(output_path),
+            "--index-directory",
+            str(tmp_path / "index"),
+        ],
+    )
+
+    cli.main()
+
+    records = [json.loads(line) for line in output_path.read_text().splitlines()]
+    assert records[0]["text"] == expected_text
+    assert "a@example.com" not in records[0]["text"]
+    assert "1234567890" not in records[0]["text"]
+    embedder.embed_documents.assert_called_once_with([expected_text])
+    indexed_documents = store.replace_documents.call_args.args[0]
+    assert indexed_documents[0].text == expected_text
 
 
 def test_configured_documents_load_pdfs_without_fetching_websites(

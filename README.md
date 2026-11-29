@@ -63,6 +63,11 @@ with `--chunk-size` and `--chunk-overlap`. PDF text extraction includes
 detected tables. Each chunk retains the PDF filename and page as citation
 metadata. To OCR pages without selectable text, install Tesseract separately
 and run with `--ocr`; OCR is English by default.
+Before chunking and indexing, ingestion masks every other letter/digit in
+detected email addresses and phone numbers. This partially masks the indexed
+text; it does not modify the source PDFs or fully anonymize the information.
+Re-run ingestion to replace any previously generated JSONL and vector index
+with the masked content.
 
 The prompt builder in `src/advanced_rag/generation/prompts.py` combines a
 question with retrieved chunks, citation metadata, and grounding instructions.
