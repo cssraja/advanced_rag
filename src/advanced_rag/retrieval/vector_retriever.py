@@ -6,7 +6,7 @@ from advanced_rag.storage.embeddings import LocalEmbeddings
 from advanced_rag.storage.vector_store import ChromaVectorStore, SearchResult
 
 
-class Retriever:
+class VectorRetriever:
     """Embed questions and return their nearest indexed chunks."""
 
     def __init__(

@@ -5,7 +5,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from advanced_rag.retrieval.retriever import Retriever
+from advanced_rag.retrieval.vector_retriever import VectorRetriever
 from advanced_rag.storage.embeddings import LocalEmbeddings
 from advanced_rag.storage.vector_store import ChromaVectorStore, SearchResult
 
@@ -23,7 +23,7 @@ def test_retriever_embeds_question_and_returns_search_results() -> None:
         )
     ]
     vector_store.search.return_value = expected_results
-    retriever = Retriever(
+    retriever = VectorRetriever(
         cast(LocalEmbeddings, embedder),
         cast(ChromaVectorStore, vector_store),
     )
@@ -49,7 +49,7 @@ def test_retriever_rejects_invalid_input(
 ) -> None:
     embedder = Mock(spec=LocalEmbeddings)
     vector_store = Mock(spec=ChromaVectorStore)
-    retriever = Retriever(
+    retriever = VectorRetriever(
         cast(LocalEmbeddings, embedder),
         cast(ChromaVectorStore, vector_store),
     )

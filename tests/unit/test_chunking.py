@@ -94,6 +94,35 @@ def test_cli_writes_chunk_records(
     store.replace_documents.assert_called_once()
 
 
+def test_configured_documents_load_pdfs_without_fetching_websites(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config_path = tmp_path / "sources.yaml"
+    config_path.write_text(
+        "websites:\n  - https://example.com/guide\n",
+        encoding="utf-8",
+    )
+    pdf_directory = tmp_path / "raw"
+    pdf_directory.mkdir()
+    pdf_path = pdf_directory / "source.pdf"
+    pdf_path.touch()
+
+    pdf_document = Document(text="PDF content", source="source.pdf", metadata={})
+    pdf_loader = Mock(return_value=[pdf_document])
+    website_loader = Mock()
+    monkeypatch.setattr(cli, "load_pdf", pdf_loader)
+    monkeypatch.setattr(cli, "load_website", website_loader, raising=False)
+
+    documents = list(
+        cli._load_configured_documents(config_path, pdf_directory, ocr=False)
+    )
+
+    assert documents == [pdf_document]
+    pdf_loader.assert_called_once_with(pdf_path, ocr=False)
+    website_loader.assert_not_called()
+
+
 @pytest.mark.parametrize(
     ("chunk_size", "overlap"),
     [(0, 0), (10, -1), (10, 10)],

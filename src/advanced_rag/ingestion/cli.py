@@ -11,7 +11,7 @@ from typing import Iterator
 import yaml
 
 from advanced_rag.ingestion.chunking import chunk_documents
-from advanced_rag.ingestion.loaders import Document, load_pdf, load_website
+from advanced_rag.ingestion.loaders import Document, load_pdf
 from advanced_rag.storage.embeddings import LocalEmbeddings
 from advanced_rag.storage.vector_store import ChromaVectorStore
 
@@ -22,7 +22,7 @@ def _load_configured_documents(
     *,
     ocr: bool,
 ) -> Iterator[Document]:
-    """Yield extracted documents from configured websites and PDFs in the directory."""
+    """Yield extracted PDFs; configured websites are not fetched by this CLI."""
     with config_path.open(encoding="utf-8") as config_file:
         config = yaml.safe_load(config_file) or {}
 
@@ -38,14 +38,12 @@ def _load_configured_documents(
 
     for pdf_path in sorted(pdf_directory.glob("*.pdf")):
         yield from load_pdf(pdf_path, ocr=ocr)
-    # for url in websites:
-    #     yield load_website(url)
 
 
 def main() -> None:
     project_root = Path(__file__).resolve().parents[3]
     parser = argparse.ArgumentParser(
-        description="Extract text from PDFs in data/raw and URLs in configs/sources.yaml."
+        description="Extract text from PDFs in data/raw."
     )
     parser.add_argument(
         "--config",
@@ -75,24 +73,21 @@ def main() -> None:
     parser.add_argument(
         "--ocr",
         action="store_true",
-        help="OCR PDF pages to include text embedded in images (requires Tesseract).",
+        help="OCR every PDF page, including pages without selectable text (requires Tesseract).",
     )
     parser.add_argument(
         "--chunk-size",
         type=int,
-        default=1200,
+        default=200,
         help="Maximum chunk size in characters (default: 1200).",
     )
     parser.add_argument(
         "--chunk-overlap",
         type=int,
-        default=200,
+        default=30,
         help="Overlapping characters between chunks (default: 200).",
     )
     args = parser.parse_args()
-
-    # Initialize the local model that converts text chunks into embedding vectors.
-    embedder = LocalEmbeddings(model_name=args.embedding_model)
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     chunks = list(
@@ -103,12 +98,18 @@ def main() -> None:
         )
     )
     if not chunks:
-        raise ValueError("No text chunks were found; nothing to embed or index.")
+        raise ValueError(
+            "No text chunks were found. Check the configured website URLs and PDF "
+            "directory. For PDFs without selectable text, install Tesseract and "
+            "rerun with --ocr."
+        )
 
     with args.output.open("w", encoding="utf-8") as output_file:
         for chunk in chunks:
             output_file.write(json.dumps(asdict(chunk), ensure_ascii=False) + "\n")
 
+    # Initialize the local model only after confirming there is text to embed.
+    embedder = LocalEmbeddings(model_name=args.embedding_model)
     embeddings = embedder.embed_documents([chunk.text for chunk in chunks])
     vector_store = ChromaVectorStore(args.index_directory)
     vector_store.replace_documents(chunks, embeddings)

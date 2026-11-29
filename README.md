@@ -39,10 +39,11 @@ then run locally. This model is intended for English text.
 
 ## Extracting source documents
 
-Put source files in `data/raw/` locally and list the individual website URLs
-to fetch in `configs/sources.yaml`. Files in `data/raw/` are ignored by Git;
-obtain or share them separately. Website loading checks each site's
-`robots.txt` and fetches only the configured page; it does not crawl links.
+Put PDFs in `data/raw/` locally. Files in `data/raw/` are ignored by Git;
+obtain or share them separately. Website URLs may be listed in
+`configs/sources.yaml`, but the ingestion CLI currently does not fetch them.
+The standalone website loader checks `robots.txt` and fetches only a configured
+page; it does not crawl links.
 
 Install the dependencies and run the extraction/indexing command from the
 project root in PowerShell:
@@ -59,32 +60,38 @@ persistent Chroma vector index in `data/index/`. Change the model with
 `--embedding-model` if using another FastEmbed-supported model. The default
 chunk size is 1,200 characters with 200 characters of overlap; adjust these
 with `--chunk-size` and `--chunk-overlap`. PDF text extraction includes
-detected tables. Each chunk retains citation metadata: the PDF filename and
-page, or the website title and URL. To OCR text embedded in PDF images or
-scanned pages, install Tesseract separately and run with `--ocr`; OCR is
-English by default.
+detected tables. Each chunk retains the PDF filename and page as citation
+metadata. To OCR pages without selectable text, install Tesseract separately
+and run with `--ocr`; OCR is English by default.
 
 The prompt builder in `src/advanced_rag/generation/prompts.py` combines a
 question with retrieved chunks, citation metadata, and grounding instructions.
 `OllamaChatModel` sends that prompt to a local Ollama chat model.
 
-Use `Retriever` from `src/advanced_rag/retrieval/retriever.py` to embed a
-question and search the Chroma index. Construct it with the same embedding
-model and index directory used during ingestion, then pass its results to
-`build_rag_prompt`:
+The app runs vector search and BM25 keyword search independently, requesting
+the top `k` chunks from each. Reciprocal Rank Fusion (RRF) combines the ranked
+lists without comparing their incompatible raw scores, then selects the final
+top `k` chunks for the prompt. Vector results are ranked by ascending Chroma
+distance; BM25 results are ranked by descending lexical relevance score.
+BM25 reads the processed chunks in `data/processed/documents.jsonl`. It ranks
+matching query terms; it is not strict exact-phrase search.
+
+To use the hybrid retriever directly:
 
 ```python
 from advanced_rag.generation import build_rag_prompt
 from advanced_rag.generation import OllamaChatModel
-from advanced_rag.retrieval import Retriever
+from advanced_rag.retrieval import BM25Retriever, HybridRetriever, VectorRetriever
 from advanced_rag.storage.embeddings import LocalEmbeddings
 from advanced_rag.storage.vector_store import ChromaVectorStore
 
 question = "What does the source say about this topic?"
-retriever = Retriever(
+vector_retriever = VectorRetriever(
     LocalEmbeddings(),
     ChromaVectorStore("data/index"),
 )
+bm25_retriever = BM25Retriever("data/processed/documents.jsonl")
+retriever = HybridRetriever(vector_retriever, bm25_retriever)
 results = retriever.retrieve(question, top_k=5)
 
 for result in results:
@@ -107,7 +114,9 @@ To retrieve chunks and generate an answer directly from PowerShell:
 python -m advanced_rag.retrieval.cli --question "What does the source say about this topic?" --top-k 5
 ```
 
-The command prints the generated answer and a citation key mapping IDs such as
-`[S1]` to their source documents. It requires the Ollama server to be running
-and uses `llama3.2:3b` by default; override it with `--chat-model`. Use the same
-`--embedding-model` value that was used to build the index.
+The command gets up to five candidates from each search, uses RRF to choose
+the final top five, and prints titled score lists for BM25, vector, and hybrid
+retrieval without printing chunk text. It then prints the generated answer
+with citation IDs such as `[S1]`. It requires the processed chunk file from
+ingestion and the Ollama server to be running. Use the same `--embedding-model`
+value that was used to build the vector index.

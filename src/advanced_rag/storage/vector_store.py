@@ -18,12 +18,14 @@ _STORE_BATCH_SIZE = 500
 
 @dataclass(frozen=True)
 class SearchResult:
-    """A retrieved document chunk and its Chroma distance."""
+    """A retrieved chunk with optional vector, BM25, and fusion scores."""
 
     text: str
     source: str
     metadata: dict[str, str | int]
-    distance: float
+    distance: float | None
+    bm25_score: float | None = None
+    rrf_score: float | None = None
 
 
 class ChromaVectorStore:
