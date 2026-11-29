@@ -38,8 +38,8 @@ def _load_configured_documents(
 
     for pdf_path in sorted(pdf_directory.glob("*.pdf")):
         yield from load_pdf(pdf_path, ocr=ocr)
-    for url in websites:
-        yield load_website(url)
+    # for url in websites:
+    #     yield load_website(url)
 
 
 def main() -> None:

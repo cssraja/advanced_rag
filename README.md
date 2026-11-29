@@ -63,3 +63,51 @@ detected tables. Each chunk retains citation metadata: the PDF filename and
 page, or the website title and URL. To OCR text embedded in PDF images or
 scanned pages, install Tesseract separately and run with `--ocr`; OCR is
 English by default.
+
+The prompt builder in `src/advanced_rag/generation/prompts.py` combines a
+question with retrieved chunks, citation metadata, and grounding instructions.
+`OllamaChatModel` sends that prompt to a local Ollama chat model.
+
+Use `Retriever` from `src/advanced_rag/retrieval/retriever.py` to embed a
+question and search the Chroma index. Construct it with the same embedding
+model and index directory used during ingestion, then pass its results to
+`build_rag_prompt`:
+
+```python
+from advanced_rag.generation import build_rag_prompt
+from advanced_rag.generation import OllamaChatModel
+from advanced_rag.retrieval import Retriever
+from advanced_rag.storage.embeddings import LocalEmbeddings
+from advanced_rag.storage.vector_store import ChromaVectorStore
+
+question = "What does the source say about this topic?"
+retriever = Retriever(
+    LocalEmbeddings(),
+    ChromaVectorStore("data/index"),
+)
+results = retriever.retrieve(question, top_k=5)
+
+for result in results:
+    citation = result.metadata.get("citation", result.source)
+    print(f"[{citation}]")
+    print(result.text)
+
+messages = build_rag_prompt(question, results)
+answer = OllamaChatModel(model_name="llama3.2:3b").generate(messages)
+print(answer)
+```
+
+Run this from the project root after creating the index and starting Ollama.
+Install Ollama and download the model once with `ollama pull llama3.2:3b`.
+In a new PowerShell terminal, set `$env:PYTHONPATH = "src"` first.
+
+To retrieve chunks and generate an answer directly from PowerShell:
+
+```powershell
+python -m advanced_rag.retrieval.cli --question "What does the source say about this topic?" --top-k 5
+```
+
+The command prints the generated answer and a citation key mapping IDs such as
+`[S1]` to their source documents. It requires the Ollama server to be running
+and uses `llama3.2:3b` by default; override it with `--chat-model`. Use the same
+`--embedding-model` value that was used to build the index.
