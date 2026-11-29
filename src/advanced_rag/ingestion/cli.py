@@ -22,6 +22,7 @@ def _load_configured_documents(
     *,
     ocr: bool,
 ) -> Iterator[Document]:
+    """Yield extracted documents from configured websites and PDFs in the directory."""
     with config_path.open(encoding="utf-8") as config_file:
         config = yaml.safe_load(config_file) or {}
 
@@ -90,6 +91,7 @@ def main() -> None:
     )
     args = parser.parse_args()
 
+    # Initialize the local model that converts text chunks into embedding vectors.
     embedder = LocalEmbeddings(model_name=args.embedding_model)
 
     args.output.parent.mkdir(parents=True, exist_ok=True)

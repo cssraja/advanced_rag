@@ -127,6 +127,7 @@ class ChromaVectorStore:
             if text is None or raw_metadata is None or distance is None:
                 raise RuntimeError("Vector store returned an incomplete search result.")
             metadata = cast(dict[str, str | int], dict(raw_metadata))
+            # Keep source separate from the remaining metadata in SearchResult.
             source = metadata.pop("source", None)
             if not isinstance(source, str):
                 raise RuntimeError("Indexed chunk is missing its source metadata.")
